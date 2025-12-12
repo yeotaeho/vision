@@ -13,6 +13,7 @@ import base64
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
 from app.nlp.emma.nlp_service import NLPService
+from app.nlp.samsung.samsung_report import SamsungReport
 from common.utils import create_response, create_error_response
 import logging
 
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/nlp", tags=["nlp"])
 
 # 서비스 인스턴스 생성 (싱글톤 패턴)
 _service_instance: Optional[NLPService] = None
+_samsung_report_instance: Optional[SamsungReport] = None
 
 
 def get_service() -> NLPService:
@@ -30,6 +32,14 @@ def get_service() -> NLPService:
     if _service_instance is None:
         _service_instance = NLPService()
     return _service_instance
+
+
+def get_samsung_report() -> SamsungReport:
+    """SamsungReport 싱글톤 인스턴스 반환"""
+    global _samsung_report_instance
+    if _samsung_report_instance is None:
+        _samsung_report_instance = SamsungReport()
+    return _samsung_report_instance
 
 
 @router.get("/")
@@ -634,5 +644,104 @@ async def generate_wordcloud(
         raise HTTPException(
             status_code=500,
             detail=f"워드클라우드 생성 중 오류가 발생했습니다: {str(e)}"
+        )
+
+
+# ***********
+# 삼성 리포트 분석 엔드포인트
+# ***********
+
+@router.get("/samsung/wordcloud")
+async def generate_samsung_wordcloud(
+    filename: Optional[str] = Query(default=None, description="저장할 파일명 (기본값: 자동 생성)"),
+    show: bool = Query(default=False, description="그래프 표시 여부")
+):
+    """삼성전자 리포트 워드클라우드 생성 및 저장"""
+    try:
+        samsung_report = get_samsung_report()
+        
+        # 워드클라우드 생성 및 저장
+        filepath = samsung_report.draw_wordcloud(
+            filename=filename,
+            show=show
+        )
+        
+        # 빈도 분석 결과도 함께 반환
+        freq_result = samsung_report.find_freq()
+        freq_dict = freq_result.to_dict() if hasattr(freq_result, 'to_dict') else dict(freq_result)
+        
+        return create_response(
+            data={
+                "filepath": filepath,
+                "filename": Path(filepath).name,
+                "frequencies": {str(k): int(v) for k, v in list(freq_dict.items())[:30]},  # 상위 30개만
+                "total_unique_words": len(freq_dict)
+            },
+            message=f"삼성전자 리포트 워드클라우드가 생성되고 저장되었습니다: {filepath}"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"삼성전자 리포트 워드클라우드 생성 중 오류가 발생했습니다: {str(e)}"
+        )
+
+
+@router.get("/samsung/frequency")
+async def get_samsung_frequency(
+    top_n: int = Query(default=30, description="반환할 상위 단어 개수")
+):
+    """삼성전자 리포트 단어 빈도 분석"""
+    try:
+        samsung_report = get_samsung_report()
+        freq_result = samsung_report.find_freq()
+        
+        # 상위 N개 추출
+        freq_dict = freq_result.to_dict() if hasattr(freq_result, 'to_dict') else dict(freq_result)
+        top_words = dict(list(freq_dict.items())[:top_n])
+        
+        return create_response(
+            data={
+                "top_words": {str(k): int(v) for k, v in top_words.items()},
+                "total_unique_words": len(freq_dict),
+                "top_n": top_n
+            },
+            message="삼성전자 리포트 단어 빈도 분석이 완료되었습니다"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"단어 빈도 분석 중 오류가 발생했습니다: {str(e)}"
+        )
+
+
+@router.get("/samsung/process")
+async def process_samsung_report():
+    """삼성전자 리포트 전체 처리 (빈도 분석 + 워드클라우드 생성)"""
+    try:
+        samsung_report = get_samsung_report()
+        
+        # 빈도 분석
+        freq_result = samsung_report.find_freq()
+        freq_dict = freq_result.to_dict() if hasattr(freq_result, 'to_dict') else dict(freq_result)
+        
+        # 워드클라우드 생성 및 저장
+        filepath = samsung_report.draw_wordcloud(show=False)
+        
+        return create_response(
+            data={
+                "wordcloud": {
+                    "filepath": filepath,
+                    "filename": Path(filepath).name
+                },
+                "frequencies": {str(k): int(v) for k, v in list(freq_dict.items())[:30]},
+                "total_unique_words": len(freq_dict),
+                "status": "완료"
+            },
+            message="삼성전자 리포트 분석이 완료되었습니다"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"삼성전자 리포트 처리 중 오류가 발생했습니다: {str(e)}"
         )
 

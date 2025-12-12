@@ -66,3 +66,16 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+
+# Generated files
+*.png
+*.jpg
+*.jpeg
+*.gif
+!**/data/*.png
+!**/data/*.jpg
+!**/data/*.jpeg
+!**/data/*.gif
+# Keep wordcloud images in save folder but ignore generated ones
+ai.labzang.com/mlservice/app/nlp/save/*.png
+ai.labzang.com/mlservice/app/seoul_crime/save/*.png
